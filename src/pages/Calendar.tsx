@@ -38,7 +38,7 @@ interface DayCell {
 }
 
 const Calendar: React.FC = () => {
-  const { tasks, selectTask, selectProject } = useTaskContext();
+  const { tasks, selectTask, selectProject, selectedTask } = useTaskContext();
   const { projects } = useProjectContext();
   const navigate = useNavigate();
   
@@ -84,8 +84,8 @@ const Calendar: React.FC = () => {
   const monthDays = useMemo((): DayCell[] => {
     const monthStart = startOfMonth(currentDate);
     const monthEnd = endOfMonth(monthStart);
-    const startDate = startOfWeek(monthStart, { locale: zhCN });
-    const endDate = endOfWeek(monthEnd, { locale: zhCN });
+    const startDate = startOfWeek(monthStart, { weekStartsOn: 1 });
+    const endDate = endOfWeek(monthEnd, { weekStartsOn: 1 });
     
     const days: DayCell[] = [];
     let day = startDate;
@@ -100,11 +100,12 @@ const Calendar: React.FC = () => {
       day = addDays(day, 1);
     }
     
+    console.log("月视图日期数量:", days.length, "起始:", format(startDate, "yyyy-MM-dd"), "结束:", format(endDate, "yyyy-MM-dd"));
     return days;
   }, [currentDate, getTasksForDate]);
 
   const weekDays = useMemo((): DayCell[] => {
-    const weekStart = startOfWeek(currentDate, { locale: zhCN });
+    const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 });
     const days: DayCell[] = [];
     
     for (let i = 0; i < 7; i++) {
@@ -117,15 +118,18 @@ const Calendar: React.FC = () => {
       });
     }
     
+    console.log("周视图日期:", days.map(d => format(d.date, "yyyy-MM-dd EEE")));
     return days;
   }, [currentDate, getTasksForDate]);
 
   const weekDayNames = useMemo(() => {
-    const weekStart = startOfWeek(new Date(), { locale: zhCN });
+    const weekStart = startOfWeek(new Date(), { weekStartsOn: 1 });
     return Array.from({ length: 7 }, (_, i) => {
       return format(addDays(weekStart, i), "EEE", { locale: zhCN });
     });
   }, []);
+
+  console.log("weekDayNames:", weekDayNames);
 
   const selectedDateTasks = useMemo(() => {
     if (!selectedDate) return [];
@@ -151,6 +155,9 @@ const Calendar: React.FC = () => {
   }, [navigate, selectProject, selectTask]);
 
   const handleDateClick = useCallback((date: Date, event: React.MouseEvent) => {
+    event.stopPropagation();
+    console.log("点击日期:", format(date, "yyyy-MM-dd"));
+    
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current);
       clickTimeoutRef.current = null;
@@ -158,10 +165,13 @@ const Calendar: React.FC = () => {
     }
     
     clickTimeoutRef.current = setTimeout(() => {
+      console.log("执行单击处理, selectedDate:", selectedDate ? format(selectedDate, "yyyy-MM-dd") : null);
       if (selectedDate && isSameDay(selectedDate, date)) {
+        console.log("收起任务列表");
         setShowTaskList(false);
         setSelectedDate(null);
       } else {
+        console.log("显示任务列表");
         setSelectedDate(date);
         setShowTaskList(true);
       }
@@ -169,6 +179,7 @@ const Calendar: React.FC = () => {
   }, [selectedDate]);
 
   const handleDateDoubleClick = useCallback((date: Date) => {
+    console.log("双击日期:", format(date, "yyyy-MM-dd"));
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current);
       clickTimeoutRef.current = null;
@@ -177,6 +188,9 @@ const Calendar: React.FC = () => {
   }, [navigateToTasks]);
 
   const handleTaskClick = useCallback((task: Task, event: React.MouseEvent) => {
+    event.stopPropagation();
+    console.log("点击任务:", task.title);
+    
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current);
       clickTimeoutRef.current = null;
@@ -189,6 +203,7 @@ const Calendar: React.FC = () => {
   }, [selectTask]);
 
   const handleTaskDoubleClick = useCallback((task: Task) => {
+    console.log("双击任务:", task.title);
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current);
       clickTimeoutRef.current = null;
@@ -205,14 +220,13 @@ const Calendar: React.FC = () => {
   const handleCalendarClickOutside = useCallback((event: React.MouseEvent) => {
     const target = event.target as HTMLElement;
     
-    if (calendarRef.current && !calendarRef.current.contains(target)) {
-      const isTaskListItem = target.closest('[data-task-list-item]');
-      const isDayCell = target.closest('[data-day-cell]');
-      
-      if (!isTaskListItem && !isDayCell) {
-        setShowTaskList(false);
-        setSelectedDate(null);
-      }
+    const isTaskListItem = target.closest('[data-task-list-item]');
+    const isDayCell = target.closest('[data-day-cell]');
+    
+    if (!isTaskListItem && !isDayCell) {
+      console.log("点击外部区域，收起任务列表");
+      setShowTaskList(false);
+      setSelectedDate(null);
     }
   }, []);
 
@@ -274,13 +288,15 @@ const Calendar: React.FC = () => {
     const isSelected = selectedDate && isSameDay(selectedDate, day.date);
     const hasTasks = day.tasks.length > 0;
     
+    console.log("渲染日期格子:", format(day.date, "yyyy-MM-dd"), "isSelected:", isSelected, "isToday:", day.isToday);
+    
     return (
       <div
         key={format(day.date, "yyyy-MM-dd")}
         data-day-cell
         className={cn(
           "relative border border-gray-200 dark:border-gray-700 transition-all duration-200 cursor-pointer",
-          isWeekView ? "flex-1 min-h-0" : "aspect-square",
+          isWeekView ? "h-full min-h-32" : "aspect-square",
           !day.isCurrentMonth && "bg-gray-50 dark:bg-gray-800/50",
           day.isCurrentMonth && !day.isToday && !isSelected && "hover:bg-gray-50 dark:hover:bg-gray-800",
           day.isToday && "bg-blue-50 dark:bg-blue-900/20",
@@ -333,8 +349,23 @@ const Calendar: React.FC = () => {
   }, [selectedDate, handleDateClick, handleDateDoubleClick]);
 
   const renderTaskList = () => {
-    if (!showTaskList || !selectedDate || selectedDateTasks.length === 0) {
+    console.log("renderTaskList: showTaskList=", showTaskList, "selectedDate=", selectedDate, "tasksCount=", selectedDateTasks.length);
+    
+    if (!showTaskList || !selectedDate) {
       return null;
+    }
+    
+    if (selectedDateTasks.length === 0) {
+      return (
+        <div className="border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-6">
+          <div className="text-center text-gray-400">
+            <Icon icon="calendar" size="32" className="mx-auto mb-2 opacity-50" />
+            <p className="text-sm">
+              {format(selectedDate, "M月d日", { locale: zhCN })} 没有任务
+            </p>
+          </div>
+        </div>
+      );
     }
     
     return (
@@ -440,6 +471,8 @@ const Calendar: React.FC = () => {
     );
   };
 
+  console.log("当前状态: viewMode=", viewMode, "monthDays.length=", monthDays.length, "weekDays.length=", weekDays.length);
+
   return (
     <div
       className="flex flex-col h-full bg-white dark:bg-gray-900"
@@ -513,7 +546,7 @@ const Calendar: React.FC = () => {
           <div className="ml-2 text-sm font-medium text-gray-700 dark:text-gray-300 min-w-[120px] text-center">
             {viewMode === "month"
               ? format(currentDate, "yyyy年M月", { locale: zhCN })
-              : `${format(startOfWeek(currentDate, { locale: zhCN }), "M月d日", { locale: zhCN })} - ${format(addDays(startOfWeek(currentDate, { locale: zhCN }), 6), "M月d日", { locale: zhCN })}`
+              : `${format(startOfWeek(currentDate, { weekStartsOn: 1 }), "M月d日", { locale: zhCN })} - ${format(addDays(startOfWeek(currentDate, { weekStartsOn: 1 }), 6), "M月d日", { locale: zhCN })}`
             }
           </div>
         </div>
@@ -536,7 +569,7 @@ const Calendar: React.FC = () => {
               ))}
             </div>
             
-            <div className="flex-1 grid grid-cols-7 gap-0 overflow-hidden">
+            <div className="flex-1 grid grid-cols-7 grid-rows-6 gap-0 overflow-hidden">
               {monthDays.map((day) => renderDayCell(day))}
             </div>
           </div>
@@ -577,17 +610,6 @@ const Calendar: React.FC = () => {
         )}
         
         {renderTaskList()}
-        
-        {showTaskList && selectedDate && selectedDateTasks.length === 0 && (
-          <div className="border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-6">
-            <div className="text-center text-gray-400">
-              <Icon icon="calendar" size="32" className="mx-auto mb-2 opacity-50" />
-              <p className="text-sm">
-                {format(selectedDate, "M月d日", { locale: zhCN })} 没有任务
-              </p>
-            </div>
-          </div>
-        )}
       </div>
       
       <div className="border-t border-gray-200 dark:border-gray-700 px-4 py-2 bg-gray-50 dark:bg-gray-800/50">
