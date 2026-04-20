@@ -188,6 +188,20 @@ const AppSidebar = () => {
               </Button>
             </Link>
 
+            <Link to="/calendar" className="w-full">
+              <Button
+                variant={location.pathname === "/calendar" ? "secondary" : "ghost"}
+                size="icon"
+                className={cn(
+                  "w-full h-10 rounded-lg",
+                  location.pathname === "/calendar" && "bg-brand-orange bg-opacity-10 text-brand-orange hover:bg-brand-orange hover:bg-opacity-20"
+                )}
+                title="日历视图"
+              >
+                <Icon icon="calendar" size="20" className="h-5 w-5" />
+              </Button>
+            </Link>
+
             <Button
               variant="ghost"
               size="icon"

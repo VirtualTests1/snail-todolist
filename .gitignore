@@ -44,3 +44,5 @@ supabase/.branches
 supabase/.temp
 supabase/logs
 supabase/config.toml
+
+.pnpm-store
