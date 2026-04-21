@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Task } from "@/types/task";
-import { isToday, isValid } from "date-fns";
+import { isToday, isValid, isSameDay, parseISO, startOfDay } from "date-fns";
 import { groupTasksByDateAndStatus } from "@/utils/taskUtils";
 
 // Define the return type for better type safety
@@ -13,6 +13,26 @@ interface TasksFilterResult {
   isSpecialView: boolean;
 }
 
+const DATE_FILTER_PREFIX = "date:";
+
+const isDateFilter = (projectId: string): boolean => {
+  return projectId.startsWith(DATE_FILTER_PREFIX);
+};
+
+const parseDateFilter = (projectId: string): Date | null => {
+  if (!isDateFilter(projectId)) return null;
+  const dateStr = projectId.slice(DATE_FILTER_PREFIX.length);
+  try {
+    const parsed = parseISO(dateStr);
+    if (isValid(parsed)) {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+};
+
 export const useTasksFilter = (
   tasks: Task[],
   selectedProject: string,
@@ -24,7 +44,20 @@ export const useTasksFilter = (
     const weekAgo = new Date(now);
     weekAgo.setDate(weekAgo.getDate() - 7);
 
-    if (selectedProject === "recent") {
+    if (isDateFilter(selectedProject)) {
+      const targetDate = parseDateFilter(selectedProject);
+      if (!targetDate) return [];
+      
+      return tasks.filter(task => {
+        if (task.deleted || task.abandoned) return false;
+        if (!task.date) return false;
+        
+        const taskDate = parseISO(task.date);
+        if (!isValid(taskDate)) return false;
+        
+        return isSameDay(startOfDay(taskDate), startOfDay(targetDate));
+      });
+    } else if (selectedProject === "recent") {
       return tasks.filter(task => {
         if (!task.date) return false;
 
@@ -84,7 +117,7 @@ export const useTasksFilter = (
   }, [tasks, selectedProject, filteredProjects]);
 
   // Check if this is a special view that should use date-based grouping
-  const isSpecialView = selectedProject === "recent" || selectedProject === "today" || selectedProject === "flagged";
+  const isSpecialView = selectedProject === "recent" || selectedProject === "today" || selectedProject === "flagged" || isDateFilter(selectedProject);
 
   // Group and sort tasks by status and date if needed
   const groupedTasks = useMemo(() => {

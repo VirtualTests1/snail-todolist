@@ -12,6 +12,28 @@ import ProjectSelector from "@/components/tasks/ProjectSelector";
 import { TODAY_TASKS_FILTERS_KEY, RECENT_TASKS_FILTERS_KEY, FLAGGED_TASKS_FILTERS_KEY } from "@/constants/storage-keys";
 import TaskFilter, { TaskFilterOptions } from "@/components/tasks/TaskFilter";
 import TaskListSkeleton from "@/components/tasks/TaskListSkeleton";
+import { format, parseISO, isValid } from "date-fns";
+import { zhCN } from "date-fns/locale";
+
+const DATE_FILTER_PREFIX = "date:";
+
+const isDateFilter = (projectId: string): boolean => {
+  return projectId.startsWith(DATE_FILTER_PREFIX);
+};
+
+const parseDateFilter = (projectId: string): Date | null => {
+  if (!isDateFilter(projectId)) return null;
+  const dateStr = projectId.slice(DATE_FILTER_PREFIX.length);
+  try {
+    const parsed = parseISO(dateStr);
+    if (isValid(parsed)) {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+};
 
 // Import the extracted components
 import TaskHeader from "./TaskHeader";
@@ -75,6 +97,18 @@ const TaskList: React.FC = () => {
 
   // Find the project and its details corresponding to the selected project ID
   const projectDetails = (() => {
+    // 首先检查是否是日期筛选
+    if (isDateFilter(selectedProject)) {
+      const targetDate = parseDateFilter(selectedProject);
+      if (targetDate) {
+        return {
+          name: format(targetDate, "yyyy年M月d日", { locale: zhCN }),
+          icon: "calendar",
+          color: "#8B5CF6" // 使用紫色作为日期筛选的颜色
+        };
+      }
+    }
+    
     // 首先检查是否是固定项目
     if (selectedProject === "recent") {
       return {
