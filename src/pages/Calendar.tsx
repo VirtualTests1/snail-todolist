@@ -24,10 +24,16 @@ import { zhCN } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon-park";
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, LayoutGrid, Rows } from "lucide-react";
+import { ChevronLeft, ChevronRight, LayoutGrid, Rows, ChevronDown } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import ProjectIcon from "@/components/ui/project-icon";
 import { formatDateText } from "@/utils/taskUtils";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 type ViewMode = "month" | "week";
 
@@ -48,16 +54,16 @@ const Calendar: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
   const [showTaskList, setShowTaskList] = useState(false);
+  const [showMonthPicker, setShowMonthPicker] = useState(false);
   
   const calendarRef = useRef<HTMLDivElement>(null);
-  const lastClickDateRef = useRef<Date | null>(null);
-  const clickTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastClickRef = useRef<{ type: 'date' | 'task'; id: string; time: number } | null>(null);
 
   const tasksByDate = useMemo(() => {
     const map: Record<string, Task[]> = {};
     
-    tasks.forEach(task => {
-      if (task.deleted || task.abandoned) return;
+    for (const task of tasks) {
+      if (task.deleted || task.abandoned) continue;
       
       if (task.date) {
         try {
@@ -73,7 +79,7 @@ const Calendar: React.FC = () => {
           console.error("Invalid date format for task:", task.id);
         }
       }
-    });
+    }
     
     return map;
   }, [tasks]);
@@ -137,7 +143,8 @@ const Calendar: React.FC = () => {
   const navigateToTasks = useCallback((date: Date, taskId?: string) => {
     const dateStr = format(date, "yyyy-MM-dd");
     
-    selectProject("today");
+    const customDateFilter = `date:${dateStr}`;
+    selectProject(customDateFilter);
     
     if (taskId) {
       selectTask(taskId);
@@ -166,43 +173,45 @@ const Calendar: React.FC = () => {
     }
   }, []);
 
-  const handleDateClick = useCallback((date: Date, event: React.MouseEvent) => {
-    event.stopPropagation();
+  const handleDateClick = useCallback((date: Date) => {
+    const now = Date.now();
+    const dateId = format(date, "yyyy-MM-dd");
     
-    if (clickTimeoutRef.current) {
-      clearTimeout(clickTimeoutRef.current);
-      clickTimeoutRef.current = null;
-      
-      if (lastClickDateRef.current && isSameDay(lastClickDateRef.current, date)) {
-        navigateToTasks(date);
-        lastClickDateRef.current = null;
-        return;
-      }
+    if (lastClickRef.current && 
+        lastClickRef.current.type === 'date' && 
+        lastClickRef.current.id === dateId &&
+        now - lastClickRef.current.time < 250) {
+      lastClickRef.current = null;
+      navigateToTasks(date);
+      return;
     }
     
-    lastClickDateRef.current = date;
+    lastClickRef.current = { type: 'date', id: dateId, time: now };
     
-    clickTimeoutRef.current = setTimeout(() => {
-      clickTimeoutRef.current = null;
-      lastClickDateRef.current = null;
-      
-      if (selectedDate && isSameDay(selectedDate, date)) {
-        setShowTaskList(false);
-        setSelectedDate(null);
-      } else {
-        setSelectedDate(date);
-        setShowTaskList(true);
+    if (selectedDate && isSameDay(selectedDate, date)) {
+      setShowTaskList(false);
+      setSelectedDate(null);
+    } else {
+      setSelectedDate(date);
+      setShowTaskList(true);
+    }
+    
+    setTimeout(() => {
+      if (lastClickRef.current?.id === dateId && lastClickRef.current.type === 'date') {
+        lastClickRef.current = null;
       }
     }, 250);
   }, [selectedDate, navigateToTasks]);
 
-  const handleTaskClick = useCallback((task: Task, event: React.MouseEvent) => {
-    event.stopPropagation();
+  const handleTaskClick = useCallback((task: Task) => {
+    const now = Date.now();
+    const taskId = task.id;
     
-    if (clickTimeoutRef.current) {
-      clearTimeout(clickTimeoutRef.current);
-      clickTimeoutRef.current = null;
-      
+    if (lastClickRef.current && 
+        lastClickRef.current.type === 'task' && 
+        lastClickRef.current.id === taskId &&
+        now - lastClickRef.current.time < 250) {
+      lastClickRef.current = null;
       if (task.date) {
         const parsed = parseISO(task.date);
         if (isValid(parsed)) {
@@ -212,9 +221,13 @@ const Calendar: React.FC = () => {
       return;
     }
     
-    clickTimeoutRef.current = setTimeout(() => {
-      clickTimeoutRef.current = null;
-      selectTask(task.id);
+    lastClickRef.current = { type: 'task', id: taskId, time: now };
+    selectTask(task.id);
+    
+    setTimeout(() => {
+      if (lastClickRef.current?.id === taskId && lastClickRef.current.type === 'task') {
+        lastClickRef.current = null;
+      }
     }, 250);
   }, [selectTask, navigateToTasks]);
 
@@ -249,6 +262,11 @@ const Calendar: React.FC = () => {
 
   const handleToday = useCallback(() => {
     setCurrentDate(new Date());
+  }, []);
+
+  const handleMonthSelect = useCallback((year: number, month: number) => {
+    setCurrentDate(new Date(year, month, 1));
+    setShowMonthPicker(false);
   }, []);
 
   const getProjectName = useCallback((projectId: string | undefined): string => {
@@ -287,13 +305,84 @@ const Calendar: React.FC = () => {
     return null;
   }, [isTaskExpired]);
 
-  useEffect(() => {
-    return () => {
-      if (clickTimeoutRef.current) {
-        clearTimeout(clickTimeoutRef.current);
-      }
-    };
-  }, []);
+  const renderMonthPicker = () => {
+    const currentYear = currentDate.getFullYear();
+    const years = Array.from({ length: 10 }, (_, i) => currentYear - 5 + i);
+    const months = [
+      { value: 0, label: "一月" },
+      { value: 1, label: "二月" },
+      { value: 2, label: "三月" },
+      { value: 3, label: "四月" },
+      { value: 4, label: "五月" },
+      { value: 5, label: "六月" },
+      { value: 6, label: "七月" },
+      { value: 7, label: "八月" },
+      { value: 8, label: "九月" },
+      { value: 9, label: "十月" },
+      { value: 10, label: "十一月" },
+      { value: 11, label: "十二月" },
+    ];
+
+    return (
+      <DropdownMenu open={showMonthPicker} onOpenChange={setShowMonthPicker}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 text-sm font-medium flex items-center gap-1"
+          >
+            {viewMode === "month"
+              ? format(currentDate, "yyyy年M月", { locale: zhCN })
+              : `${format(startOfWeek(currentDate, { weekStartsOn: 1 }), "M月d日", { locale: zhCN })} - ${format(addDays(startOfWeek(currentDate, { weekStartsOn: 1 }), 6), "M月d日", { locale: zhCN })}`
+            }
+            <ChevronDown className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="center" className="w-64 p-0">
+          <div className="p-3 border-b border-gray-100 dark:border-gray-800">
+            <div className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              选择年份
+            </div>
+            <div className="grid grid-cols-5 gap-1">
+              {years.map(year => (
+                <DropdownMenuItem
+                  key={year}
+                  className={cn(
+                    "text-center justify-center h-8 text-sm",
+                    year === currentYear && "bg-gray-100 dark:bg-gray-800 font-medium"
+                  )}
+                  onClick={() => {
+                    setCurrentDate(new Date(year, currentDate.getMonth(), 1));
+                  }}
+                >
+                  {year}
+                </DropdownMenuItem>
+              ))}
+            </div>
+          </div>
+          <div className="p-3">
+            <div className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              选择月份
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {months.map(month => (
+                <DropdownMenuItem
+                  key={month.value}
+                  className={cn(
+                    "text-center justify-center h-8 text-sm",
+                    month.value === currentDate.getMonth() && "bg-gray-100 dark:bg-gray-800 font-medium"
+                  )}
+                  onClick={() => handleMonthSelect(currentDate.getFullYear(), month.value)}
+                >
+                  {month.label}
+                </DropdownMenuItem>
+              ))}
+            </div>
+          </div>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  };
 
   const renderDayCell = useCallback((day: DayCell, isWeekView: boolean = false) => {
     const isSelected = selectedDate && isSameDay(selectedDate, day.date);
@@ -304,14 +393,14 @@ const Calendar: React.FC = () => {
         key={format(day.date, "yyyy-MM-dd")}
         data-day-cell
         className={cn(
-          "relative border border-gray-200 dark:border-gray-700 transition-all duration-200 cursor-pointer",
-          isWeekView ? "h-full min-h-48" : "aspect-square",
+          "relative border border-gray-200 dark:border-gray-700 transition-all duration-200 cursor-pointer min-h-16",
+          isWeekView ? "h-full min-h-40" : "",
           !day.isCurrentMonth && "bg-gray-50 dark:bg-gray-800/50",
           day.isCurrentMonth && !day.isToday && !isSelected && "hover:bg-gray-50 dark:hover:bg-gray-800",
           day.isToday && "bg-blue-50 dark:bg-blue-900/20",
           isSelected && "ring-2 ring-brand-orange ring-inset bg-orange-50 dark:bg-orange-900/20"
         )}
-        onClick={(e) => handleDateClick(day.date, e)}
+        onClick={() => handleDateClick(day.date)}
       >
         <div className="p-1.5">
           <div
@@ -327,7 +416,7 @@ const Calendar: React.FC = () => {
           </div>
           
           {hasTasks && (
-            <div className="mt-1 space-y-0.5 max-h-24 overflow-hidden">
+            <div className="mt-1 space-y-0.5 max-h-20 overflow-hidden">
               {day.tasks.slice(0, 3).map((task) => (
                 <div
                   key={task.id}
@@ -411,7 +500,7 @@ const Calendar: React.FC = () => {
                     highlightedTaskId === task.id && "bg-orange-50 dark:bg-orange-900/20",
                     selectedTask?.id === task.id && "bg-gray-100 dark:bg-gray-800"
                   )}
-                  onClick={(e) => handleTaskClick(task, e)}
+                  onClick={() => handleTaskClick(task)}
                 >
                   <div
                     className={cn(
@@ -569,21 +658,18 @@ const Calendar: React.FC = () => {
             </Button>
           </div>
           
-          <div className="ml-2 text-sm font-medium text-gray-700 dark:text-gray-300 min-w-[140px] text-center">
-            {viewMode === "month"
-              ? format(currentDate, "yyyy年M月", { locale: zhCN })
-              : `${format(startOfWeek(currentDate, { weekStartsOn: 1 }), "M月d日", { locale: zhCN })} - ${format(addDays(startOfWeek(currentDate, { weekStartsOn: 1 }), 6), "M月d日", { locale: zhCN })}`
-            }
+          <div className="ml-2">
+            {renderMonthPicker()}
           </div>
         </div>
       </div>
       
       <div
         ref={calendarRef}
-        className="flex-1 flex flex-col overflow-hidden border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900"
+        className="flex-1 flex flex-col overflow-auto border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900"
       >
         {viewMode === "month" ? (
-          <div className="flex-1 flex flex-col p-4">
+          <div className="flex-1 flex flex-col p-4 min-h-0">
             <div className="grid grid-cols-7 gap-0 mb-2">
               {weekDayNames.map((dayName) => (
                 <div
@@ -595,12 +681,12 @@ const Calendar: React.FC = () => {
               ))}
             </div>
             
-            <div className="flex-1 grid grid-cols-7 grid-rows-6 gap-0 overflow-hidden">
+            <div className="grid grid-cols-7 grid-rows-6 gap-0">
               {monthDays.map((day) => renderDayCell(day))}
             </div>
           </div>
         ) : (
-          <div className="flex-1 flex flex-col p-4">
+          <div className="flex-1 flex flex-col p-4 min-h-0">
             <div className="grid grid-cols-7 gap-0 mb-2">
               {weekDays.map((day) => (
                 <div
@@ -629,7 +715,7 @@ const Calendar: React.FC = () => {
               ))}
             </div>
             
-            <div className="flex-1 grid grid-cols-7 gap-0">
+            <div className="grid grid-cols-7 gap-0">
               {weekDays.map((day) => renderDayCell(day, true))}
             </div>
           </div>
